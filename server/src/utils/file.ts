@@ -30,6 +30,19 @@ export class ImmichFileResponse {
     Object.assign(this, response);
   }
 }
+export class ImmichStreamResponse {
+  public readonly stream!: NodeJS.ReadableStream;
+  public readonly contentType!: string;
+  public readonly cacheControl: CacheControl = CacheControl.PrivateWithCache;
+  public readonly length?: number;
+  public readonly status?: number;
+  public readonly range?: string;
+
+  constructor(response: ImmichStreamResponse) {
+    Object.assign(this, response);
+  }
+}
+
 type SendFile = Parameters<Response['sendFile']>;
 type SendFileOptions = SendFile[1];
 
@@ -43,7 +56,7 @@ const cacheControlHeaders: Record<CacheControl, string | null> = {
 export const sendFile = async (
   res: Response,
   next: NextFunction,
-  handler: () => Promise<ImmichFileResponse> | ImmichFileResponse,
+  handler: () => Promise<ImmichFileResponse | ImmichStreamResponse> | ImmichFileResponse | ImmichStreamResponse,
   logger: LoggingRepository,
 ): Promise<void> => {
   // promisified version of 'res.sendFile' for cleaner async handling
@@ -59,13 +72,28 @@ export const sendFile = async (
     }
 
     res.header('Content-Type', file.contentType);
-    if (file.fileName) {
-      res.header('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`);
+
+    if (file instanceof ImmichFileResponse) {
+      if (file.fileName) {
+        res.header('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`);
+      }
+
+      await access(file.path, constants.R_OK);
+
+      return await _sendFile(file.path, { dotfiles: 'allow' });
     }
 
-    await access(file.path, constants.R_OK);
-
-    return await _sendFile(file.path, { dotfiles: 'allow' });
+    // Handle stream response
+    if (file.status) {
+      res.status(file.status);
+    }
+    if (file.length) {
+      res.header('Content-Length', file.length.toString());
+    }
+    if (file.range) {
+      res.header('Content-Range', file.range);
+    }
+    file.stream.pipe(res);
   } catch (error: Error | any) {
     // ignore client-closed connection
     if (isConnectionAborted(error) || res.headersSent) {

@@ -564,8 +564,6 @@ export class MediaService extends BaseService {
     }
 
     const input = asset.originalPath;
-    const output = StorageCore.getEncodedVideoPath(asset);
-    this.storageCore.ensureFolders(output);
 
     const { videoStreams, audioStreams, format } = await this.mediaRepository.probe(input, {
       countFrames: this.logger.isLevelEnabled(LogLevel.Debug), // makes frame count more reliable for progress logs
@@ -594,6 +592,15 @@ export class MediaService extends BaseService {
 
       return JobStatus.Skipped;
     }
+
+    // Check if we should generate HLS (multiple variants configured)
+    if (ffmpeg.variants.length > 0) {
+      return this.handleHLSVideoConversion(asset, input, ffmpeg, videoStream, audioStream, format);
+    }
+
+    // Single resolution: generate MP4 (current behavior)
+    const output = StorageCore.getEncodedVideoPath(asset);
+    this.storageCore.ensureFolders(output);
 
     const command = BaseConfig.create(ffmpeg, this.videoInterfaces).getCommand(target, videoStream, audioStream);
     if (ffmpeg.accel === TranscodeHardwareAcceleration.Disabled) {
@@ -638,6 +645,166 @@ export class MediaService extends BaseService {
     await this.assetRepository.update({ id: asset.id, encodedVideoPath: output });
 
     return JobStatus.Success;
+  }
+
+  /**
+   * Generate HLS with multiple quality variants
+   */
+  private async handleHLSVideoConversion(
+    asset: { id: string; ownerId: string; originalPath: string; encodedVideoPath: string | null },
+    input: string,
+    ffmpeg: SystemConfigFFmpegDto,
+    videoStream: VideoStreamInfo,
+    audioStream: AudioStreamInfo | undefined,
+    format: VideoFormat,
+  ): Promise<JobStatus> {
+    const hlsBasePath = StorageCore.getHLSBasePath(asset);
+    const masterPlaylistPath = StorageCore.getHLSMasterPlaylistPath(asset);
+
+    this.logger.log(`Generating HLS with ${ffmpeg.variants.length} variants for asset ${asset.id}`);
+
+    // Filter variants to only include resolutions <= source resolution
+    const sourceHeight = Math.min(videoStream.height, videoStream.width);
+    const validVariants = ffmpeg.variants.filter((v) => {
+      const targetRes = Number.parseInt(v.resolution);
+      return !Number.isNaN(targetRes) && targetRes <= sourceHeight;
+    });
+
+    if (validVariants.length === 0) {
+      this.logger.warn(`No valid variants for asset ${asset.id} (source: ${sourceHeight}p), falling back to source resolution`);
+      validVariants.push({ resolution: sourceHeight.toString(), maxBitrate: '0' });
+    }
+
+    // Sort by resolution descending for master playlist
+    validVariants.sort((a, b) => Number.parseInt(b.resolution) - Number.parseInt(a.resolution));
+
+    // Generate each variant
+    for (const variant of validVariants) {
+      const variantPath = StorageCore.getHLSVariantPath(asset, variant.resolution);
+      const playlistPath = StorageCore.getHLSVariantPlaylistPath(asset, variant.resolution);
+      const initPath = StorageCore.getHLSInitSegmentPath(asset, variant.resolution);
+      const segmentPattern = StorageCore.getHLSSegmentPattern(asset, variant.resolution);
+
+      this.storageCore.ensureFolders(playlistPath);
+
+      this.logger.log(`Transcoding variant ${variant.resolution}p for asset ${asset.id}`);
+
+      // Create FFmpeg config for this variant
+      const variantConfig = {
+        ...ffmpeg,
+        targetResolution: variant.resolution,
+        maxBitrate: variant.maxBitrate,
+      };
+
+      try {
+        await this.transcodeHLSVariant(
+          input,
+          variantPath,
+          variantConfig,
+          videoStream,
+          audioStream,
+        );
+      } catch (error: any) {
+        this.logger.error(`Error transcoding variant ${variant.resolution}p: ${error.message}`);
+        // Continue with other variants instead of failing completely
+      }
+    }
+
+    // Generate master playlist
+    await this.generateMasterPlaylist(asset, validVariants, videoStream);
+
+    this.logger.log(`Successfully generated HLS for ${asset.id}`);
+
+    // Store the HLS base path (directory) instead of single file
+    await this.assetRepository.update({ id: asset.id, encodedVideoPath: hlsBasePath });
+
+    return JobStatus.Success;
+  }
+
+  /**
+   * Transcode a single HLS variant using FFmpeg segment muxer
+   */
+  private async transcodeHLSVariant(
+    input: string,
+    variantPath: string,
+    ffmpegConfig: SystemConfigFFmpegDto,
+    videoStream: VideoStreamInfo,
+    audioStream?: AudioStreamInfo,
+  ): Promise<void> {
+    const target = this.getTranscodeTarget(ffmpegConfig, videoStream, audioStream);
+    const baseCommand = BaseConfig.create(ffmpegConfig, this.videoInterfaces).getCommand(
+      target,
+      videoStream,
+      audioStream as AudioStreamInfo,
+    );
+
+    // Modify command for HLS fMP4 segment output
+    const hlsCommand = {
+      ...baseCommand,
+      outputOptions: [
+        ...baseCommand.outputOptions.filter(
+          (opt) => !opt.startsWith('-movflags') && !opt.startsWith('-f ')
+        ),
+        '-f hls',
+        '-hls_time 2',
+        '-hls_playlist_type vod',
+        '-hls_flags single_file',
+        '-hls_segment_type fmp4',
+        `-hls_segment_filename ${variantPath}/stream.m4s`,
+        '-force_key_frames expr:gte(t,n_forced*2)',
+      ],
+    };
+
+    const playlistPath = `${variantPath}/playlist.m3u8`;
+    await this.mediaRepository.transcode(input, playlistPath, hlsCommand);
+  }
+
+  /**
+   * Generate HLS master playlist referencing all variants
+   */
+  private async generateMasterPlaylist(
+    asset: { id: string; ownerId: string },
+    variants: Array<{ resolution: string; maxBitrate: string }>,
+    videoStream: VideoStreamInfo,
+  ): Promise<void> {
+    const masterPath = StorageCore.getHLSMasterPlaylistPath(asset);
+    this.storageCore.ensureFolders(masterPath);
+
+    const lines = ['#EXTM3U', '#EXT-X-VERSION:7'];
+
+    for (const variant of variants) {
+      const resolution = Number.parseInt(variant.resolution);
+      const aspectRatio = videoStream.width / videoStream.height;
+      const width = Math.round(resolution * aspectRatio);
+      const height = resolution;
+
+      // Parse bitrate (e.g., "4000k" -> 4000000, "0" -> estimate based on resolution)
+      let bandwidth = this.parseBitrateToBps(variant.maxBitrate);
+      if (bandwidth === 0) {
+        // Estimate bandwidth based on resolution
+        bandwidth = this.estimateBandwidth(resolution);
+      }
+
+      lines.push(
+        `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},RESOLUTION=${width}x${height}`,
+        `${resolution}p/playlist.m3u8`,
+      );
+    }
+
+    await this.storageRepository.createOrOverwriteFile(masterPath, Buffer.from(lines.join('\n')));
+  }
+
+  /**
+   * Estimate bandwidth based on resolution for master playlist
+   */
+  private estimateBandwidth(resolution: number): number {
+    // Rough estimates based on common streaming bitrates
+    if (resolution >= 2160) return 15_000_000; // 4K: ~15 Mbps
+    if (resolution >= 1440) return 10_000_000; // 1440p: ~10 Mbps
+    if (resolution >= 1080) return 6_000_000;  // 1080p: ~6 Mbps
+    if (resolution >= 720) return 3_000_000;   // 720p: ~3 Mbps
+    if (resolution >= 480) return 1_500_000;   // 480p: ~1.5 Mbps
+    return 800_000; // Lower: ~800 Kbps
   }
 
   private getMainStream<T extends VideoStreamInfo | AudioStreamInfo>(streams: T[]): T {

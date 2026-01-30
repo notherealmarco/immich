@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
-import { extname } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
+import { extname, join } from 'node:path';
 import sanitize from 'sanitize-filename';
 import { StorageCore } from 'src/cores/storage.core';
 import { Asset } from 'src/database';
@@ -271,14 +272,32 @@ export class AssetMediaService extends BaseService {
       throw new NotFoundException('Asset not found or asset is not a video');
     }
 
-    const filepath = asset.encodedVideoPath || asset.originalPath;
+    let filepath = asset.encodedVideoPath || asset.originalPath;
+
+    try {
+      const stats = await stat(filepath);
+      if (stats.isDirectory()) {
+         // HLS content: serve the highest resolution stream.m4s directly
+         // It is a valid mp4/fmp4 file supporting range requests
+         const variants = (await readdir(filepath)).filter(f => !f.endsWith('.m3u8') && !f.startsWith('.'));
+         variants.sort((a, b) => parseInt(b) - parseInt(a));
+         
+         const bestVariant = variants[0];
+         if (!bestVariant) throw new Error('No variants found');
+         
+         filepath = join(filepath, bestVariant, 'stream.m4s');
+      }
+    } catch (e: any) {
+       this.logger.warn(`Could not handle HLS path ${filepath}: ${e.message}`);
+    }
 
     return new ImmichFileResponse({
       path: filepath,
-      contentType: mimeTypes.lookup(filepath),
+      contentType: mimeTypes.lookup(filepath) || 'video/mp4',
       cacheControl: CacheControl.PrivateWithCache,
     });
   }
+
 
   async checkExistingAssets(
     auth: AuthDto,

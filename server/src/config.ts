@@ -45,6 +45,7 @@ export type SystemConfig = {
     accel: TranscodeHardwareAcceleration;
     accelDecode: boolean;
     tonemap: ToneMapping;
+    variants: Array<{ resolution: string; maxBitrate: string }>;
   };
   job: Record<ConcurrentQueueName, { concurrency: number }>;
   logging: {
@@ -221,6 +222,7 @@ export const defaults = Object.freeze<SystemConfig>({
     tonemap: ToneMapping.Hable,
     accel: TranscodeHardwareAcceleration.Disabled,
     accelDecode: false,
+    variants: [],
   },
   job: {
     [QueueName.BackgroundTask]: { concurrency: 5 },

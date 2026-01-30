@@ -400,6 +400,8 @@
     "transcoding_reference_frames": "Reference frames",
     "transcoding_reference_frames_description": "The number of frames to reference when compressing a given frame. Higher values improve compression efficiency, but slow down encoding. 0 sets this value automatically.",
     "transcoding_required_description": "Only videos not in an accepted format",
+    "transcoding_resolutions": "Transcoding Resolutions",
+    "transcoding_resolutions_description": "Define multiple resolution variants for transcoding",
     "transcoding_settings": "Video Transcoding Settings",
     "transcoding_settings_description": "Manage which videos to transcode and how to process them",
     "transcoding_target_resolution": "Target resolution",

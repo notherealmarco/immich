@@ -124,6 +124,56 @@ export class StorageCore {
     return StorageCore.getNestedPath(StorageFolder.EncodedVideo, asset.ownerId, `${asset.id}.mp4`);
   }
 
+  /**
+   * Get the HLS directory path for an asset (used when multiple variants are configured)
+   */
+  static getHLSBasePath(asset: ThumbnailPathEntity) {
+    return StorageCore.getNestedPath(StorageFolder.EncodedVideo, asset.ownerId, asset.id);
+  }
+
+  /**
+   * Get the master playlist path for HLS
+   */
+  static getHLSMasterPlaylistPath(asset: ThumbnailPathEntity) {
+    return join(StorageCore.getHLSBasePath(asset), 'master.m3u8');
+  }
+
+  /**
+   * Get the variant directory path for a specific resolution
+   */
+  static getHLSVariantPath(asset: ThumbnailPathEntity, resolution: string) {
+    return join(StorageCore.getHLSBasePath(asset), `${resolution}p`);
+  }
+
+  /**
+   * Get the variant playlist path for a specific resolution
+   */
+  static getHLSVariantPlaylistPath(asset: ThumbnailPathEntity, resolution: string) {
+    return join(StorageCore.getHLSVariantPath(asset, resolution), 'playlist.m3u8');
+  }
+
+  /**
+   * Get the init segment path for a specific resolution
+   */
+  static getHLSInitSegmentPath(asset: ThumbnailPathEntity, resolution: string) {
+    return join(StorageCore.getHLSVariantPath(asset, resolution), 'init.mp4');
+  }
+
+  /**
+   * Get the segment path pattern for FFmpeg output
+   */
+  static getHLSSegmentPattern(asset: ThumbnailPathEntity, resolution: string) {
+    return join(StorageCore.getHLSVariantPath(asset, resolution), '%d.m4s');
+  }
+
+  /**
+   * Check if an asset has HLS encoding (directory with master.m3u8 exists)
+   */
+  static hasHLSEncoding(encodedVideoPath: string | null): boolean {
+    // HLS encoding uses a directory structure, not a single .mp4 file
+    return encodedVideoPath !== null && !encodedVideoPath.endsWith('.mp4');
+  }
+
   static getAndroidMotionPath(asset: ThumbnailPathEntity, uuid: string) {
     return StorageCore.getNestedPath(StorageFolder.EncodedVideo, asset.ownerId, `${uuid}-MP.mp4`);
   }

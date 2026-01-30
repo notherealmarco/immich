@@ -72,6 +72,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     accel: TranscodeHardwareAcceleration.Disabled,
     accelDecode: false,
     tonemap: ToneMapping.Hable,
+    variants: [],
   },
   logging: {
     enabled: true,

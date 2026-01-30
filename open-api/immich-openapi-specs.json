@@ -23661,6 +23661,13 @@
           "twoPass": {
             "description": "Two pass",
             "type": "boolean"
+          },
+          "variants": {
+            "description": "Additional video variants for HLS transcoding. If more than one variant total (including default), HLS output is generated instead of single MP4.",
+            "items": {
+              "$ref": "#/components/schemas/VideoVariantDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -23684,7 +23691,8 @@
           "threads",
           "tonemap",
           "transcode",
-          "twoPass"
+          "twoPass",
+          "variants"
         ],
         "type": "object"
       },
@@ -25595,6 +25603,23 @@
           "webm"
         ],
         "type": "string"
+      },
+      "VideoVariantDto": {
+        "properties": {
+          "maxBitrate": {
+            "description": "Max bitrate (e.g., \"4000k\", \"8000k\", \"0\" for no limit)",
+            "type": "string"
+          },
+          "resolution": {
+            "description": "Target resolution (e.g., \"720\", \"1080\", \"480\")",
+            "type": "string"
+          }
+        },
+        "required": [
+          "maxBitrate",
+          "resolution"
+        ],
+        "type": "object"
       },
       "WorkflowActionItemDto": {
         "properties": {

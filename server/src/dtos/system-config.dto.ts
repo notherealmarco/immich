@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
+  IsArray,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -62,6 +63,16 @@ export class SystemConfigBackupsDto {
   @ValidateNested()
   @IsObject()
   database!: DatabaseBackupConfig;
+}
+
+export class VideoVariantDto {
+  @IsString()
+  @ApiProperty({ description: 'Target resolution (e.g., "720", "1080", "480")' })
+  resolution!: string;
+
+  @IsString()
+  @ApiProperty({ description: 'Max bitrate (e.g., "4000k", "8000k", "0" for no limit)' })
+  maxBitrate!: string;
 }
 
 export class SystemConfigFFmpegDto {
@@ -153,6 +164,15 @@ export class SystemConfigFFmpegDto {
 
   @ValidateEnum({ enum: ToneMapping, name: 'ToneMapping', description: 'Tone mapping' })
   tonemap!: ToneMapping;
+
+  @IsArray()
+  @Type(() => VideoVariantDto)
+  @ValidateNested({ each: true })
+  @ApiProperty({
+    type: [VideoVariantDto],
+    description: 'Additional video variants for HLS transcoding. If more than one variant total (including default), HLS output is generated instead of single MP4.',
+  })
+  variants!: VideoVariantDto[];
 }
 
 class JobSettingsDto {

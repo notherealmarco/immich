@@ -287,6 +287,74 @@
         </SettingAccordion>
 
         <SettingAccordion
+          key="transcoding-resolutions"
+          title={$t('admin.transcoding_resolutions')}
+          subtitle={$t('admin.transcoding_resolutions_description')}
+        >
+          <div class="ms-4 mt-4 flex flex-col gap-4">
+            {#if configToEdit.ffmpeg.variants}
+            {#each configToEdit.ffmpeg.variants as variant, index}
+              <div class="flex gap-4 items-end border-b pb-4 dark:border-immich-dark-gray">
+                <div class="flex-1">
+                  <SettingSelect
+                    label={$t('admin.transcoding_target_resolution')}
+                    {disabled}
+                    bind:value={variant.resolution}
+                    options={[
+                      { value: '2160', text: '4k' },
+                      { value: '1440', text: '1440p' },
+                      { value: '1080', text: '1080p' },
+                      { value: '720', text: '720p' },
+                      { value: '480', text: '480p' },
+                      { value: 'original', text: $t('original') },
+                    ]}
+                    name={`resolution-${index}`}
+                    isEdited={false}
+                  />
+                </div>
+                <div class="flex-1">
+                  <SettingInputField
+                    inputType={SettingInputFieldType.TEXT}
+                    {disabled}
+                    label={$t('admin.transcoding_max_bitrate')}
+                    bind:value={variant.maxBitrate}
+                    isEdited={false}
+                  />
+                </div>
+                <div class="pb-1">
+                  <button
+                    class="immich-text-button border-immich-error/50 text-immich-error hover:border-immich-error dark:border-immich-dark-error/50 dark:text-immich-dark-error dark:hover:border-immich-dark-error"
+                    onclick={() => {
+                        configToEdit.ffmpeg.variants = configToEdit.ffmpeg.variants.filter((_, i) => i !== index);
+                    }}
+                    {disabled}
+                  >
+                    {$t('remove')}
+                  </button>
+                </div>
+              </div>
+            {/each}
+            {/if}
+
+            <div class="flex justify-end">
+              <button
+                class="immich-text-button border-immich-primary/50 text-immich-primary hover:border-immich-primary dark:border-immich-dark-primary/50 dark:text-immich-dark-primary dark:hover:border-immich-dark-primary"
+                onclick={() => {
+                    const currentVariants = configToEdit.ffmpeg.variants || [];
+                    configToEdit.ffmpeg.variants = [
+                        ...currentVariants,
+                        { resolution: '720', maxBitrate: '2000k' }
+                    ];
+                }}
+                {disabled}
+              >
+                {$t('add')}
+              </button>
+            </div>
+          </div>
+        </SettingAccordion>
+
+        <SettingAccordion
           key="hardware-acceleration"
           title={$t('admin.transcoding_hardware_acceleration')}
           subtitle={$t('admin.transcoding_hardware_acceleration_description')}

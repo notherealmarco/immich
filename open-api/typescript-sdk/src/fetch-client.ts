@@ -2382,6 +2382,12 @@ export type DatabaseBackupConfig = {
 export type SystemConfigBackupsDto = {
     database: DatabaseBackupConfig;
 };
+export type VideoVariantDto = {
+    /** Max bitrate (e.g., "4000k", "8000k", "0" for no limit) */
+    maxBitrate: string;
+    /** Target resolution (e.g., "720", "1080", "480") */
+    resolution: string;
+};
 export type SystemConfigFFmpegDto = {
     /** Transcode hardware acceleration */
     accel: TranscodeHWAccel;
@@ -2425,6 +2431,8 @@ export type SystemConfigFFmpegDto = {
     transcode: TranscodePolicy;
     /** Two pass */
     twoPass: boolean;
+    /** Transcode variants */
+    variants: VideoVariantDto[];
 };
 export type SystemConfigGeneratedFullsizeImageDto = {
     /** Enabled */
