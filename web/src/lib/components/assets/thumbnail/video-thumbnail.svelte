@@ -2,9 +2,11 @@
   import { Icon, LoadingSpinner } from '@immich/ui';
   import { mdiAlertCircleOutline, mdiPauseCircleOutline, mdiPlayCircleOutline } from '@mdi/js';
   import { Duration } from 'luxon';
+  import Hls from 'hls.js';
 
   interface Props {
     url: string;
+    assetId?: string;
     durationInSeconds?: number;
     enablePlayback?: boolean;
     playbackOnIconHover?: boolean;
@@ -16,6 +18,7 @@
 
   let {
     url,
+    assetId,
     durationInSeconds = 0,
     enablePlayback = $bindable(false),
     playbackOnIconHover = false,
@@ -29,16 +32,89 @@
   let loading = $state(true);
   let error = $state(false);
   let player: HTMLVideoElement | undefined = $state();
+  let hls: Hls | undefined;
+
+
+
+  const loadVideo = () => {
+    if (!player) return;
+    
+    // Fallback if no assetId provided
+    if (!assetId) {
+        player.src = url;
+        return;
+    }
+
+    const hlsUrl = `/api/assets/${assetId}/video/hls/master.m3u8`;
+
+    if (Hls.isSupported()) {
+      if (hls) {
+        hls.destroy();
+      }
+      
+      hls = new Hls({
+        autoStartLoad: false, // Wait for manifest to pick quality
+      });
+
+      hls.loadSource(hlsUrl);
+      hls.attachMedia(player);
+
+      hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+        // Find the level with the lowest bitrate/height to save bandwidth
+        let lowestLevelIndex = 0;
+        let minBitrate = Infinity;
+
+        data.levels.forEach((level, index) => {
+          if (level.bitrate < minBitrate) {
+            minBitrate = level.bitrate;
+            lowestLevelIndex = index;
+          }
+        });
+
+        // Force this level
+        if (hls) {
+          hls.startLevel = lowestLevelIndex;
+          hls.nextLevel = lowestLevelIndex;
+          hls.startLoad();
+          // player?.play(); // autoplay is on the tag
+        }
+      });
+      
+      hls.on(Hls.Events.ERROR, (event, data) => {
+        if (data.fatal) {
+           // Fallback to MP4 on error
+           hls?.destroy();
+           hls = undefined;
+           player!.src = url;
+        }
+      });
+    } else if (player.canPlayType('application/vnd.apple.mpegurl')) {
+      // Native HLS
+      player.src = hlsUrl;
+      player.onerror = () => {
+         player!.src = url;
+      };
+    } else {
+      player.src = url;
+    }
+  };
 
   $effect(() => {
     if (!enablePlayback) {
       // Reset remaining time when playback is disabled.
       remainingSeconds = durationInSeconds;
 
+      if (hls) {
+        hls.destroy();
+        hls = undefined;
+      }
+
       if (player) {
         // Cancel video buffering.
         player.src = '';
       }
+    } else if (enablePlayback && player) {
+       loadVideo();
     }
   });
   const onMouseEnter = () => {
@@ -62,7 +138,6 @@
     muted
     autoplay
     loop
-    src={url}
     onplay={() => {
       loading = false;
       error = false;
