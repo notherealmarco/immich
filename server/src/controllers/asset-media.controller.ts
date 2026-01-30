@@ -202,6 +202,26 @@ export class AssetMediaController {
     await sendFile(res, next, () => this.service.playbackVideo(auth, id), this.logger);
   }
 
+  @Get(':id/video/hls/*')
+  @FileResponse()
+  @Authenticated({ permission: Permission.AssetView, sharedLink: true })
+  @Endpoint({
+    summary: 'Play asset video (HLS)',
+    description: 'Streams the video file for the specified asset using HLS.',
+    history: new HistoryBuilder().added('v2'),
+  })
+  async playAssetVideoHls(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Req() req: Request,
+    @Res() res: Response,
+    @Next() next: NextFunction,
+  ) {
+    const params = req.params as any;
+    const file = Array.isArray(params.path) ? params.path.join('/') : params.path;
+    await sendFile(res, next, () => this.service.serveHls(auth, id, file), this.logger);
+  }
+
   @Post('exist')
   @Authenticated({ permission: Permission.AssetUpload })
   @Endpoint({

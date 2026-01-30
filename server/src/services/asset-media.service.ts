@@ -298,6 +298,44 @@ export class AssetMediaService extends BaseService {
     });
   }
 
+  async serveHls(auth: AuthDto, id: string, file: string): Promise<ImmichFileResponse> {
+    await this.requireAccess({ auth, permission: Permission.AssetView, ids: [id] });
+
+    const asset = await this.assetRepository.getForVideo(id);
+
+    if (!asset) {
+      throw new NotFoundException('Asset not found or asset is not a video');
+    }
+
+    const filepath = asset.encodedVideoPath || asset.originalPath;
+
+    try {
+      const stats = await stat(filepath);
+      if (!stats.isDirectory()) {
+         throw new BadRequestException('Asset is not HLS');
+      }
+      
+      const fullPath = join(filepath, file);
+      
+      // Security check: prevent path traversal
+      if (!fullPath.startsWith(filepath)) {
+         throw new BadRequestException('Invalid path');
+      }
+      
+      await stat(fullPath); // Ensure file exists
+
+      return new ImmichFileResponse({
+        path: fullPath,
+        contentType: mimeTypes.lookup(fullPath) || 'application/octet-stream',
+        cacheControl: CacheControl.PrivateWithCache,
+      });
+
+    } catch (e: any) {
+       this.logger.warn(`Could not serve HLS file. Asset: ${id}, ReqFile: ${file}, ResolvedPath: ${filepath}/${file}, Error: ${e.message}`);
+       throw new NotFoundException('File not found');
+    }
+  }
+
 
   async checkExistingAssets(
     auth: AuthDto,
