@@ -16,6 +16,8 @@
   import { onDestroy, onMount } from 'svelte';
   import { useSwipe, type SwipeCustomEvent } from 'svelte-gestures';
   import { fade } from 'svelte/transition';
+  import Hls from 'hls.js';
+
 
   interface Props {
     assetId: string;
@@ -59,15 +61,85 @@
   $effect(() => {
     // reactive on `assetFileUrl` changes
     if (assetFileUrl) {
-      videoPlayer?.load();
+      loadVideo();
     }
   });
 
   onDestroy(() => {
+    if (hls) {
+      hls.destroy();
+    }
     if (videoPlayer) {
       videoPlayer.src = '';
     }
   });
+
+  let hls: Hls | undefined;
+
+  const loadVideo = async () => {
+    if (!videoPlayer) return;
+
+    if (playOriginalVideo) {
+      if (hls) {
+        hls.destroy();
+        hls = undefined;
+      }
+      videoPlayer.src = assetFileUrl!;
+      videoPlayer.load();
+      return;
+    }
+
+    const hlsUrl = `/api/assets/${assetId}/video/hls/master.m3u8`;
+
+    if (Hls.isSupported()) {
+      if (hls) {
+        hls.destroy();
+      }
+      
+      hls = new Hls({
+        // Optional: tune config here
+      });
+
+      hls.loadSource(hlsUrl);
+      hls.attachMedia(videoPlayer);
+      
+      hls.on(Hls.Events.ERROR, (event, data) => {
+        if (data.fatal) {
+           switch (data.type) {
+            case Hls.ErrorTypes.NETWORK_ERROR:
+               // If 404 or other network error, fallback to MP4
+               console.warn("HLS Network error, falling back to MP4", data);
+               hls?.destroy();
+               videoPlayer!.src = assetFileUrl!;
+               videoPlayer!.load();
+               break;
+            case Hls.ErrorTypes.MEDIA_ERROR:
+               console.warn("HLS Media error", data);
+               hls?.recoverMediaError();
+               break;
+            default:
+               hls?.destroy();
+               videoPlayer!.src = assetFileUrl!;
+               videoPlayer!.load();
+               break;
+           }
+        }
+      });
+    } else if (videoPlayer.canPlayType('application/vnd.apple.mpegurl')) {
+      // Native HLS (Safari)
+      videoPlayer.src = hlsUrl;
+      videoPlayer.onerror = () => {
+         // Fallback to MP4 on error
+         console.warn("Native HLS error, falling back to MP4");
+         videoPlayer!.src = assetFileUrl!;
+         videoPlayer!.load();
+      };
+    } else {
+      // No HLS support
+      videoPlayer.src = assetFileUrl!;
+      videoPlayer.load();
+    }
+  }
 
   const handleCanPlay = async (video: HTMLVideoElement) => {
     try {
@@ -157,7 +229,6 @@
         muted={$videoViewerMuted}
         bind:volume={$videoViewerVolume}
         poster={getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Preview, cacheKey })}
-        src={assetFileUrl}
       >
       </video>
 
